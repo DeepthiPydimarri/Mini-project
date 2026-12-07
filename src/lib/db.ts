@@ -1,7 +1,8 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import Database from "better-sqlite3";
+import type { BindParams, Database as SqlJsDatabase, SqlValue } from "sql.js";
+import initSqlJs from "sql.js/dist/sql-wasm-inline.js";
 import { BRANCHES, type BranchSlug } from "./branches";
 import { hashPassword, type SessionUser, type UserRole } from "./auth";
 import { buildUsernamePrefix, formatAllocatedUsername } from "./username";
@@ -76,13 +77,130 @@ export interface AuditLogRow {
   created_at: string;
 }
 
+export interface DbStatement {
+  get: (...args: unknown[]) => unknown;
+  all: (...args: unknown[]) => unknown[];
+  run: (...args: unknown[]) => { lastInsertRowid: number };
+}
+
+export interface DbClient {
+  exec: (sql: string) => void;
+  prepare: (sql: string) => DbStatement;
+  transaction: <T>(fn: () => T) => () => T;
+}
+
+function normalizeBindParams(args: unknown[]): BindParams | undefined {
+  if (args.length === 0) return undefined;
+  if (
+    args.length === 1 &&
+    args[0] !== null &&
+    typeof args[0] === "object" &&
+    !Array.isArray(args[0])
+  ) {
+    const record = args[0] as Record<string, unknown>;
+    const mapped: Record<string, SqlValue> = {};
+    for (const [key, val] of Object.entries(record)) {
+      const paramKey =
+        key.startsWith("@") || key.startsWith(":") || key.startsWith("$")
+          ? key
+          : `@${key}`;
+      mapped[paramKey] = (val === undefined ? null : val) as SqlValue;
+    }
+    return mapped;
+  }
+  return args.map((val) => (val === undefined ? null : val) as SqlValue);
+}
+
+function createDbClient(rawDb: SqlJsDatabase, dbPath: string): DbClient {
+  let inTransaction = false;
+
+  const persist = () => {
+    if (inTransaction) return;
+    const data = rawDb.export();
+    fs.writeFileSync(dbPath, Buffer.from(data));
+  };
+
+  return {
+    exec(sql: string) {
+      rawDb.exec(sql);
+      persist();
+    },
+    prepare(sql: string): DbStatement {
+      return {
+        get(...args: unknown[]) {
+          const stmt = rawDb.prepare(sql);
+          try {
+            const params = normalizeBindParams(args);
+            if (params !== undefined) stmt.bind(params);
+            if (!stmt.step()) return undefined;
+            return stmt.getAsObject();
+          } finally {
+            stmt.free();
+          }
+        },
+        all(...args: unknown[]) {
+          const stmt = rawDb.prepare(sql);
+          try {
+            const params = normalizeBindParams(args);
+            if (params !== undefined) stmt.bind(params);
+            const rows: unknown[] = [];
+            while (stmt.step()) {
+              rows.push(stmt.getAsObject());
+            }
+            return rows;
+          } finally {
+            stmt.free();
+          }
+        },
+        run(...args: unknown[]) {
+          const stmt = rawDb.prepare(sql);
+          try {
+            const params = normalizeBindParams(args);
+            if (params !== undefined) stmt.bind(params);
+            stmt.step();
+          } finally {
+            stmt.free();
+          }
+          const idRes = rawDb.exec("SELECT last_insert_rowid()");
+          const lastInsertRowid = Number(idRes[0]?.values?.[0]?.[0] ?? 0);
+          persist();
+          return { lastInsertRowid };
+        },
+      };
+    },
+    transaction<T>(fn: () => T): () => T {
+      return () => {
+        if (inTransaction) {
+          return fn();
+        }
+        inTransaction = true;
+        rawDb.exec("BEGIN");
+        try {
+          const result = fn();
+          rawDb.exec("COMMIT");
+          inTransaction = false;
+          persist();
+          return result;
+        } catch (err) {
+          try {
+            rawDb.exec("ROLLBACK");
+          } catch {
+            // ignore rollback errors if transaction already closed
+          }
+          inTransaction = false;
+          throw err;
+        }
+      };
+    },
+  };
+}
+
 const globalForDb = globalThis as unknown as {
-  __inspectFlowDb?: Database.Database;
+  __inspectFlowDbPromise?: Promise<DbClient>;
 };
 
-function initializeSchema(db: Database.Database) {
+function initializeSchema(db: DbClient) {
   db.exec(`
-    PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
 
     CREATE TABLE IF NOT EXISTS users (
@@ -142,7 +260,7 @@ function initializeSchema(db: Database.Database) {
   `);
 }
 
-function seedIfEmpty(db: Database.Database) {
+function seedIfEmpty(db: DbClient) {
   const countRow = db
     .prepare("SELECT COUNT(*) as count FROM users")
     .get() as { count: number };
@@ -495,25 +613,35 @@ function seedIfEmpty(db: Database.Database) {
   seedTx();
 }
 
-export function getDb(): Database.Database {
-  if (globalForDb.__inspectFlowDb) {
-    return globalForDb.__inspectFlowDb;
+export async function getDb(): Promise<DbClient> {
+  if (globalForDb.__inspectFlowDbPromise) {
+    return globalForDb.__inspectFlowDbPromise;
   }
 
-  const dataDir = process.env.VERCEL
-    ? path.join(os.tmpdir(), "inspectflow-data")
-    : path.join(process.cwd(), "data");
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
-  }
+  globalForDb.__inspectFlowDbPromise = (async () => {
+    const dataDir = process.env.VERCEL
+      ? path.join(os.tmpdir(), "inspectflow-data")
+      : path.join(process.cwd(), "data");
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
 
-  const dbPath = path.join(dataDir, "inspectflow.db");
-  const db = new Database(dbPath);
-  initializeSchema(db);
-  seedIfEmpty(db);
+    const dbPath = path.join(dataDir, "inspectflow.db");
+    const SQL = await initSqlJs();
+    const existingBuffer = fs.existsSync(dbPath)
+      ? fs.readFileSync(dbPath)
+      : undefined;
+    const rawDb = existingBuffer
+      ? new SQL.Database(existingBuffer)
+      : new SQL.Database();
 
-  globalForDb.__inspectFlowDb = db;
-  return db;
+    const db = createDbClient(rawDb, dbPath);
+    initializeSchema(db);
+    seedIfEmpty(db);
+    return db;
+  })();
+
+  return globalForDb.__inspectFlowDbPromise;
 }
 
 export function toSessionUser(row: UserRow): SessionUser {
@@ -535,7 +663,7 @@ export function toSessionUser(row: UserRow): SessionUser {
  * Example: ("food", "IN", "John Doe") -> "FOOD-IN-JD02" if "FOOD-IN-JD01" exists.
  */
 export function allocateNextUsername(
-  db: Database.Database,
+  db: DbClient,
   branch: BranchSlug,
   region: string,
   fullName: string
@@ -557,7 +685,7 @@ export function allocateNextUsername(
  * Generates the next unique inspection code for a branch, e.g. INSP-FOOD-2026-0003.
  */
 export function allocateInspectionCode(
-  db: Database.Database,
+  db: DbClient,
   branch: BranchSlug
 ): string {
   const prefix = BRANCHES[branch].prefix;
@@ -583,7 +711,7 @@ export function allocateInspectionCode(
  * Generates a unique certificate number on supervisor approval, e.g. CERT-FOOD-2026-0002.
  */
 export function allocateCertificateNumber(
-  db: Database.Database,
+  db: DbClient,
   branch: BranchSlug
 ): string {
   const prefix = BRANCHES[branch].prefix;
@@ -608,7 +736,7 @@ export function allocateCertificateNumber(
 }
 
 export function recordAuditLog(
-  db: Database.Database,
+  db: DbClient,
   params: {
     branch: BranchSlug;
     inspectionId?: number | null;

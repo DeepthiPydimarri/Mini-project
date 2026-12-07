@@ -61,7 +61,7 @@ export default async function BranchPage({
     );
   }
 
-  const db = getDb();
+  const db = await getDb();
   const inspections = db
     .prepare(
       "SELECT * FROM inspections WHERE branch = ? ORDER BY updated_at DESC, id DESC"

@@ -17,7 +17,7 @@ export async function POST(
     return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
   }
 
-  const db = getDb();
+  const db = await getDb();
   const inspection = db
     .prepare("SELECT * FROM inspections WHERE id = ?")
     .get(numericId) as InspectionRow | undefined;

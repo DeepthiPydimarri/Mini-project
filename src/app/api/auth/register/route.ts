@@ -64,7 +64,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const db = getDb();
+    const db = await getDb();
     const existingEmail = db
       .prepare("SELECT id FROM users WHERE email = ?")
       .get(email);

@@ -13,7 +13,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Invalid branch" }, { status: 400 });
   }
 
-  const db = getDb();
+  const db = await getDb();
   const region = normalizeRegionCode(regionRaw);
   const preview = allocateNextUsername(db, branchRaw, region, fullName || "User");
 

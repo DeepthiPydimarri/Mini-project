@@ -35,7 +35,7 @@ export async function GET(request: Request) {
     );
   }
 
-  const db = getDb();
+  const db = await getDb();
   const inspections = db
     .prepare(
       "SELECT * FROM inspections WHERE branch = ? ORDER BY updated_at DESC, id DESC"
@@ -100,7 +100,7 @@ export async function POST(request: Request) {
 
     const summary = computeComplianceSummary(checklist);
     const status = submitNow ? "submitted" : "draft";
-    const db = getDb();
+    const db = await getDb();
     const now = new Date().toISOString();
 
     const created = db.transaction(() => {

@@ -23,7 +23,7 @@ export default async function CertificatePage({
   const numericId = Number(id);
   if (!Number.isInteger(numericId)) notFound();
 
-  const db = getDb();
+  const db = await getDb();
   const inspection = db
     .prepare("SELECT * FROM inspections WHERE id = ?")
     .get(numericId) as InspectionRow | undefined;

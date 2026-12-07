@@ -20,7 +20,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const db = getDb();
+    const db = await getDb();
     const userRow = db
       .prepare("SELECT * FROM users WHERE UPPER(username) = ?")
       .get(username) as UserRow | undefined;

@@ -25,7 +25,7 @@ export async function GET(
     return NextResponse.json({ error: "Invalid inspection ID" }, { status: 400 });
   }
 
-  const db = getDb();
+  const db = await getDb();
   const inspection = db
     .prepare("SELECT * FROM inspections WHERE id = ?")
     .get(numericId) as InspectionRow | undefined;
@@ -65,7 +65,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid inspection ID" }, { status: 400 });
   }
 
-  const db = getDb();
+  const db = await getDb();
   const existing = db
     .prepare("SELECT * FROM inspections WHERE id = ?")
     .get(numericId) as InspectionRow | undefined;
