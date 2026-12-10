@@ -57,9 +57,9 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-    if (roleRaw !== "inspector" && roleRaw !== "supervisor") {
+    if (roleRaw !== "inspector") {
       return NextResponse.json(
-        { error: "Role must be either inspector or supervisor." },
+        { error: "Public registration is for inspectors only." },
         { status: 400 }
       );
     }

@@ -334,7 +334,7 @@ const PREFIX_TO_SLUG: Record<BranchPrefix, BranchSlug> = {
 };
 
 export function isValidBranchSlug(value: string): value is BranchSlug {
-  return value in BRANCHES;
+  return Object.prototype.hasOwnProperty.call(BRANCHES, value);
 }
 
 export function getBranchBySlug(slug: string): BranchDefinition | null {

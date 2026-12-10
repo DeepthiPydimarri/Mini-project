@@ -63,7 +63,7 @@ const DEMO_ACCOUNTS: Array<{
   },
 ];
 
-export function LoginForm() {
+export function LoginForm({ showDemo }: { showDemo: boolean }) {
   const router = useRouter();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -224,7 +224,7 @@ export function LoginForm() {
         </p>
       </form>
 
-      {/* Seeded Demo Accounts Panel */}
+      {showDemo && (
       <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-4">
         <div className="flex items-center justify-between">
           <div>
@@ -267,6 +267,7 @@ export function LoginForm() {
           ))}
         </div>
       </div>
+      )}
     </div>
   );
 }

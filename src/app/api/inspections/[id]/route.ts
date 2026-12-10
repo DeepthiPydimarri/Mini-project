@@ -5,10 +5,9 @@ import {
   getDb,
   recordAuditLog,
   type AuditLogRow,
-  type ChecklistResponseItem,
   type InspectionRow,
 } from "@/lib/db";
-import { computeComplianceSummary } from "@/lib/scoring";
+import { computeComplianceSummary, validatedChecklist } from "@/lib/scoring";
 
 export async function GET(
   _request: Request,
@@ -65,6 +64,11 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid inspection ID" }, { status: 400 });
   }
 
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "Invalid inspection update." }, { status: 400 });
+  }
+
   const db = await getDb();
   const existing = db
     .prepare("SELECT * FROM inspections WHERE id = ?")
@@ -82,7 +86,6 @@ export async function PATCH(
   }
 
   try {
-    const body = await request.json();
     const now = new Date().toISOString();
 
     if (body.action === "review") {
@@ -93,10 +96,16 @@ export async function PATCH(
         );
       }
 
+      const submission = db.prepare(
+        "SELECT actor_username FROM audit_logs WHERE inspection_id = ? AND action = 'INSPECTION_SUBMITTED' ORDER BY id DESC LIMIT 1"
+      ).get(numericId) as { actor_username: string } | undefined;
+      if (existing.inspector_username === user.username || submission?.actor_username === user.username) {
+        return NextResponse.json({ error: "A different supervisor must review this inspection." }, { status: 403 });
+      }
       if (existing.status !== "submitted") {
         return NextResponse.json(
-          { error: "Only submitted inspections can be reviewed." },
-          { status: 400 }
+          { error: "This inspection is no longer awaiting review." },
+          { status: 409 }
         );
       }
 
@@ -127,6 +136,13 @@ export async function PATCH(
         );
       }
 
+      const checklist = decision === "approve"
+        ? validatedChecklist(existing.branch, JSON.parse(existing.checklist_json), true)
+        : null;
+      if (decision === "approve" && !checklist) {
+        return NextResponse.json({ error: "Request a revision to complete the checklist before approval." }, { status: 409 });
+      }
+
       const updated = db.transaction(() => {
         let nextStatus: InspectionRow["status"] = "approved";
         let certificateNumber: string | null = existing.certificate_number;
@@ -150,7 +166,7 @@ export async function PATCH(
           `UPDATE inspections
            SET status = ?, supervisor_username = ?, supervisor_name = ?,
                review_comments = ?, certificate_number = ?, reviewed_at = ?, updated_at = ?
-           WHERE id = ?`
+           WHERE id = ? AND status = 'submitted'`
         ).run(
           nextStatus,
           user.username,
@@ -161,6 +177,14 @@ export async function PATCH(
           now,
           numericId
         );
+
+        const changed = db.prepare("SELECT changes() AS count").get() as { count: number };
+        if (!changed.count) return null;
+        if (checklist) {
+          const summary = computeComplianceSummary(checklist);
+          db.prepare("UPDATE inspections SET checklist_json = ?, overall_score = ?, recommendation = ? WHERE id = ?")
+            .run(JSON.stringify(checklist), summary.score, summary.recommendation, numericId);
+        }
 
         recordAuditLog(db, {
           branch: existing.branch,
@@ -180,10 +204,13 @@ export async function PATCH(
           .get(numericId) as InspectionRow;
       })();
 
+      if (!updated) return NextResponse.json({ error: "Inspection already reviewed." }, { status: 409 });
       return NextResponse.json({ inspection: updated });
     }
 
-    // Inspector edit / submit / resubmit flow
+    if (existing.inspector_username !== user.username) {
+      return NextResponse.json({ error: "Only the assigned inspector can edit or submit this inspection." }, { status: 403 });
+    }
     if (
       existing.status !== "draft" &&
       existing.status !== "revision_requested"
@@ -207,10 +234,15 @@ export async function PATCH(
       String(body.inspectionDate ?? existing.inspection_date).trim();
     const inspectorNotes =
       String(body.inspectorNotes ?? existing.inspector_notes).trim();
-    const checklist = Array.isArray(body.checklist)
-      ? (body.checklist as ChecklistResponseItem[])
-      : (JSON.parse(existing.checklist_json) as ChecklistResponseItem[]);
-    const submitNow = Boolean(body.submitNow);
+    if (!facilityName || !facilityLocation || !batchNumber) {
+      return NextResponse.json({ error: "Facility, location and batch are required." }, { status: 400 });
+    }
+    const submitNow = body.submitNow === true;
+    const checklist = validatedChecklist(existing.branch,
+      body.checklist === undefined ? JSON.parse(existing.checklist_json) : body.checklist, submitNow);
+    if (!checklist) {
+      return NextResponse.json({ error: "Complete the branch checklist with at least one applicable result before submitting." }, { status: 400 });
+    }
 
     const summary = computeComplianceSummary(checklist);
     const nextStatus = submitNow ? "submitted" : existing.status;

@@ -4,7 +4,7 @@ import path from "path";
 import type { BindParams, Database as SqlJsDatabase, SqlValue } from "sql.js";
 import initSqlJs from "sql.js/dist/sql-wasm-inline.js";
 import { BRANCHES, type BranchSlug } from "./branches";
-import { hashPassword, type SessionUser, type UserRole } from "./auth";
+import { hashPassword, sessionSecret, verifyPassword, type SessionUser, type UserRole } from "./auth";
 import { buildUsernamePrefix, formatAllocatedUsername } from "./username";
 
 export interface UserRow {
@@ -264,10 +264,8 @@ function seedIfEmpty(db: DbClient) {
   const countRow = db
     .prepare("SELECT COUNT(*) as count FROM users")
     .get() as { count: number };
-  if (countRow.count > 0) return;
 
   const now = new Date().toISOString();
-  const demoPasswordHash = hashPassword("Password123!");
 
   const seedUsers: Array<{
     username: string;
@@ -361,6 +359,18 @@ function seedIfEmpty(db: DbClient) {
     },
   ];
 
+  if (process.env.NODE_ENV !== "development" || process.env.INSPECTFLOW_DEMO !== "1") {
+    for (const demo of seedUsers) {
+      const account = db.prepare("SELECT * FROM users WHERE username = ? AND email = ?")
+        .get(demo.username, demo.email) as UserRow | undefined;
+      if (account && verifyPassword("Password123!", account.password_hash)) {
+        db.prepare("UPDATE users SET password_hash = '' WHERE id = ?").run(account.id);
+      }
+    }
+    return;
+  }
+  if (countRow.count > 0) return;
+  const demoPasswordHash = hashPassword("Password123!");
   const insertUser = db.prepare(`
     INSERT INTO users (username, full_name, email, password_hash, branch, region, role, organization, license_number, created_at)
     VALUES (@username, @fullName, @email, @passwordHash, @branch, @region, @role, @organization, @licenseNumber, @createdAt)
@@ -614,6 +624,7 @@ function seedIfEmpty(db: DbClient) {
 }
 
 export async function getDb(): Promise<DbClient> {
+  sessionSecret();
   if (globalForDb.__inspectFlowDbPromise) {
     return globalForDb.__inspectFlowDbPromise;
   }

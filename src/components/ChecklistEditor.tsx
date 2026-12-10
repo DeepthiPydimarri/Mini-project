@@ -17,23 +17,28 @@ function buildInitialItems(
   branch: BranchDefinition,
   editing: InspectionRow | null
 ): ChecklistResponseItem[] {
+  let savedItems: ChecklistResponseItem[] = [];
   if (editing) {
     try {
-      return JSON.parse(editing.checklist_json) as ChecklistResponseItem[];
+      const saved = JSON.parse(editing.checklist_json);
+      if (Array.isArray(saved)) savedItems = saved;
     } catch {
       // fall back to fresh template
     }
   }
-  return branch.checklist.map((item) => ({
-    id: item.id,
-    section: item.section,
-    title: item.title,
-    severity: item.severity,
-    result: "pass",
-    measurementValue: "",
-    measurementUnit: item.measurementUnit,
-    notes: "",
-  }));
+  return branch.checklist.map((item) => {
+    const saved = savedItems.find((entry) => entry?.id === item.id);
+    return {
+      id: item.id,
+      section: item.section,
+      title: item.title,
+      severity: item.severity,
+      result: saved && ["pass", "fail", "na"].includes(saved.result) ? saved.result : "na",
+      measurementValue: typeof saved?.measurementValue === "string" ? saved.measurementValue : "",
+      measurementUnit: item.measurementUnit,
+      notes: typeof saved?.notes === "string" ? saved.notes : "",
+    };
+  });
 }
 
 export function ChecklistEditor({

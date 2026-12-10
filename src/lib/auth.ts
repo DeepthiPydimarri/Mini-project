@@ -17,8 +17,13 @@ export interface SessionUser {
 }
 
 const SESSION_COOKIE_NAME = "inspectflow_session";
-const SESSION_SECRET =
-  process.env.INSPECTFLOW_SECRET || "inspectflow-dev-local-hmac-secret-2026";
+export function sessionSecret(): string {
+  const secret = process.env.INSPECTFLOW_SECRET;
+  if (!secret || Buffer.byteLength(secret) < 32 || secret === "inspectflow-dev-local-hmac-secret-2026") {
+    throw new Error("Set INSPECTFLOW_SECRET to a fresh random secret of at least 32 bytes.");
+  }
+  return secret;
+}
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 
 export function hashPassword(password: string): string {
@@ -37,12 +42,14 @@ export function verifyPassword(password: string, storedHash: string): boolean {
 }
 
 interface TokenPayload {
+  version: 2;
   user: SessionUser;
   exp: number;
 }
 
 export function signSessionToken(user: SessionUser): string {
   const payload: TokenPayload = {
+    version: 2,
     user,
     exp: Date.now() + SESSION_TTL_MS,
   };
@@ -50,7 +57,7 @@ export function signSessionToken(user: SessionUser): string {
     "base64url"
   );
   const sig = crypto
-    .createHmac("sha256", SESSION_SECRET)
+    .createHmac("sha256", sessionSecret())
     .update(encoded)
     .digest("base64url");
   return `${encoded}.${sig}`;
@@ -63,7 +70,7 @@ export function verifySessionToken(token: string): SessionUser | null {
   if (!encoded || !sig) return null;
 
   const expectedSig = crypto
-    .createHmac("sha256", SESSION_SECRET)
+    .createHmac("sha256", sessionSecret())
     .update(encoded)
     .digest("base64url");
 
@@ -76,7 +83,7 @@ export function verifySessionToken(token: string): SessionUser | null {
     const parsed = JSON.parse(
       Buffer.from(encoded, "base64url").toString("utf8")
     ) as TokenPayload;
-    if (!parsed.exp || Date.now() > parsed.exp) return null;
+    if (parsed.version !== 2 || !parsed.exp || Date.now() > parsed.exp) return null;
     return parsed.user;
   } catch {
     return null;

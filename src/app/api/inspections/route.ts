@@ -6,10 +6,9 @@ import {
   getDb,
   recordAuditLog,
   type AuditLogRow,
-  type ChecklistResponseItem,
   type InspectionRow,
 } from "@/lib/db";
-import { computeComplianceSummary } from "@/lib/scoring";
+import { computeComplianceSummary, validatedChecklist } from "@/lib/scoring";
 
 export async function GET(request: Request) {
   const user = await getSessionUser();
@@ -76,10 +75,8 @@ export async function POST(request: Request) {
       String(body.inspectionDate ?? "").trim() ||
       new Date().toISOString().slice(0, 10);
     const inspectorNotes = String(body.inspectorNotes ?? "").trim();
-    const submitNow = Boolean(body.submitNow);
-    const checklist = Array.isArray(body.checklist)
-      ? (body.checklist as ChecklistResponseItem[])
-      : [];
+    const submitNow = body.submitNow === true;
+    const checklist = validatedChecklist(user.branch, body.checklist, submitNow);
 
     if (!facilityName || !facilityLocation || !batchNumber) {
       return NextResponse.json(
@@ -91,11 +88,8 @@ export async function POST(request: Request) {
       );
     }
 
-    if (checklist.length === 0) {
-      return NextResponse.json(
-        { error: "Checklist items are required." },
-        { status: 400 }
-      );
+    if (!checklist) {
+      return NextResponse.json({ error: "Complete the branch checklist with at least one applicable result before submitting." }, { status: 400 });
     }
 
     const summary = computeComplianceSummary(checklist);

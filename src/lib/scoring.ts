@@ -1,7 +1,23 @@
+import { BRANCHES, type BranchSlug } from "./branches";
 import type {
   ChecklistResponseItem,
   InspectionRecommendation,
 } from "./db";
+
+export function validatedChecklist(branch: BranchSlug, input: unknown, submitting: boolean): ChecklistResponseItem[] | null {
+  const template = BRANCHES[branch].checklist;
+  if (!Array.isArray(input) || input.length !== template.length) return null;
+  const items: ChecklistResponseItem[] = [];
+  for (const { id, section, title, severity, measurementUnit } of template) {
+    const response = input.find((entry) => entry?.id === id);
+    if (!response || !["pass", "fail", "na"].includes(response.result) ||
+        typeof response.measurementValue !== "string" || typeof response.notes !== "string") return null;
+    items.push({ id, section, title, severity, measurementUnit, result: response.result,
+      measurementValue: response.measurementValue, notes: response.notes });
+  }
+  if (submitting && items.every((item) => item.result === "na")) return null;
+  return items;
+}
 
 export interface ComplianceSummary {
   score: number;
@@ -39,7 +55,7 @@ export function computeComplianceSummary(
 
   const applicable = passedCount + failedCount;
   const score =
-    applicable === 0 ? 100 : Math.round((passedCount / applicable) * 100);
+    applicable === 0 ? 0 : Math.round((passedCount / applicable) * 100);
 
   let recommendation: InspectionRecommendation = "pass";
   if (criticalFailures > 0 || score < 70) {

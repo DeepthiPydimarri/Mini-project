@@ -45,10 +45,11 @@ export function InspectionModal({
   })();
 
   const canReview =
-    currentUser.role === "supervisor" && inspection.status === "submitted";
+    currentUser.role === "supervisor" && currentUser.username !== inspection.inspector_username &&
+    inspection.status === "submitted";
   const canEdit =
-    inspection.status === "draft" ||
-    inspection.status === "revision_requested";
+    currentUser.username === inspection.inspector_username &&
+    (inspection.status === "draft" || inspection.status === "revision_requested");
 
   async function submitDecision(
     decision: "approve" | "request_revision" | "reject"

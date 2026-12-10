@@ -28,7 +28,7 @@ export function RegisterForm() {
   const [region, setRegion] = useState<string>("IN");
   const [fullName, setFullName] = useState<string>("");
   const [email, setEmail] = useState<string>("");
-  const [role, setRole] = useState<"inspector" | "supervisor">("inspector");
+  const role = "inspector";
   const [organization, setOrganization] = useState<string>("");
   const [licenseNumber, setLicenseNumber] = useState<string>("");
   const [password, setPassword] = useState<string>("");
@@ -287,15 +287,10 @@ export function RegisterForm() {
             <select
               id="role"
               value={role}
-              onChange={(e) =>
-                setRole(e.target.value as "inspector" | "supervisor")
-              }
+              disabled
               className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
             >
               <option value="inspector">Field Inspector (Conduct & Submit)</option>
-              <option value="supervisor">
-                Branch Supervisor (Review & Certify)
-              </option>
             </select>
           </div>
         </div>

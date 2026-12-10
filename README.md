@@ -22,7 +22,11 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`. On first run, the app creates and seeds `data/inspectflow.db` with 8 demo accounts (1 Inspector and 1 Supervisor per branch; password `Password123!`).
+Before starting, set `INSPECTFLOW_SECRET` in `.env.local` to a random secret. Generate one with `node -p "require('node:crypto').randomBytes(32).toString('hex')"`. Keep the same secret across restarts. Upgrading invalidates old sessions.
+
+Open `http://localhost:3000`. To seed a fresh local development database with demo accounts, also set `INSPECTFLOW_DEMO=1`. Outside demo mode, initialization disables the original demo credentials while preserving inspection history.
+
+Public registration creates inspectors. To provision a supervisor, verify the inspector's identity and branch, stop the app, and promote their specific account in SQLite. Review previously self-registered supervisors before reopening registration. Run one application process per database file because sql.js persists an in-memory snapshot.
 
 ## Deploying to Vercel
 
