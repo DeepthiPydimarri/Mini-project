@@ -38,6 +38,7 @@ export function RegisterForm() {
   const [error, setError] = useState<string | null>(null);
   const [allocatedResult, setAllocatedResult] = useState<{
     username: string;
+    role: string;
     redirectTo: string;
     branchName: string;
   } | null>(null);
@@ -111,6 +112,7 @@ export function RegisterForm() {
 
       setAllocatedResult({
         username: data.allocatedUsername,
+        role: data.user.role,
         redirectTo: data.redirectTo,
         branchName: selectedBranch.name,
       });
@@ -169,10 +171,7 @@ export function RegisterForm() {
             </button>
           </div>
           <div className="text-xs text-slate-400">
-            Assigned Route:{" "}
-            <code className="text-emerald-300 font-mono">
-              {allocatedResult.redirectTo}
-            </code>
+            Registered as <strong className="capitalize text-emerald-300">{allocatedResult.role}</strong>
           </div>
         </div>
 
@@ -278,20 +277,11 @@ export function RegisterForm() {
           </div>
 
           <div>
-            <label
-              htmlFor="role"
-              className="block text-sm font-semibold text-slate-800 mb-1.5"
-            >
-              3. Branch Role
-            </label>
-            <select
-              id="role"
-              value={role}
-              disabled
-              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
-            >
-              <option value="inspector">Field Inspector (Conduct & Submit)</option>
-            </select>
+            <p className="text-sm font-semibold text-slate-800 mb-1.5">3. Starting role</p>
+            <div className="rounded-xl bg-sky-50 px-3.5 py-2.5 text-sm text-sky-950">
+              <strong>Inspector</strong> &middot; Create and submit reports.
+              <p className="text-xs mt-1">A branch admin can assign Supervisor access later.</p>
+            </div>
           </div>
         </div>
 
@@ -456,7 +446,7 @@ export function RegisterForm() {
               </span>
             </div>
             <div className="flex items-center justify-between p-2.5 rounded-lg bg-white/5">
-              <span className="text-slate-400">Role Permission</span>
+              <span className="text-slate-400">Starting role</span>
               <span className="font-semibold capitalize text-violet-300">
                 {role}
               </span>

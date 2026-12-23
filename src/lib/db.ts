@@ -15,6 +15,7 @@ export interface UserRow {
   branch: BranchSlug;
   region: string;
   role: UserRole;
+  is_branch_admin?: boolean;
   organization: string;
   license_number: string;
   created_at: string;
@@ -85,6 +86,7 @@ export function toSessionUser(row: UserRow): SessionUser {
     branch: row.branch,
     region: row.region,
     role: row.role,
+    isBranchAdmin: row.is_branch_admin === true,
     organization: row.organization,
     licenseNumber: row.license_number,
   };
@@ -139,7 +141,7 @@ export async function recordAuditLog(actor: Actor, action: string, details: stri
   });
 }
 
-export async function registerInspector(input: Omit<UserRow, "id" | "username" | "role" | "created_at">) {
+export async function registerInspector(input: Omit<UserRow, "id" | "username" | "role" | "created_at" | "is_branch_admin">) {
   const db = getDb();
   const stem = buildUsernamePrefix(input.branch, input.region, input.full_name);
   const emailId = createHash("sha256").update(input.email).digest("hex");
@@ -153,6 +155,24 @@ export async function registerInspector(input: Omit<UserRow, "id" | "username" |
     tx.create(db.collection("users").doc(username), row);
     audit(tx, auditId, row, "USER_REGISTERED", `Registered inspector ${username}.`);
     return row;
+  });
+}
+
+export async function changeBranchRole(actor: SessionUser, username: string, role: UserRole) {
+  const db = getDb();
+  const users = db.collection("users");
+  return db.runTransaction(async tx => {
+    const [admin, target] = await tx.getAll(users.doc(actor.username), users.doc(username));
+    if (admin.get("is_branch_admin") !== true || admin.get("id") !== actor.id ||
+        admin.get("branch") !== actor.branch || target.get("branch") !== actor.branch ||
+        target.get("username") !== username || actor.username === username) return "forbidden";
+    const previous = target.get("role");
+    if (previous === role) return "unchanged";
+    const [id] = await allocate(tx, "audit-" + actor.branch);
+    tx.update(target.ref, { role });
+    audit(tx, id, actor, "ROLE_CHANGED",
+      `Branch admin ${actor.username} changed ${username} from ${previous} to ${role}.`);
+    return "updated";
   });
 }
 
@@ -222,6 +242,10 @@ export async function readForUpdate(id: number) {
     return getDb().runTransaction(async tx => {
       const latest = await tx.get(snapshot.ref);
       if (!latest.updateTime?.isEqual(version)) return null;
+      if (existing.status === "submitted") {
+        const reviewer = await tx.get(getDb().collection("users").doc(actor.username));
+        if (reviewer.get("role") !== "supervisor" || reviewer.get("branch") !== existing.branch) return null;
+      }
       const approve = action === "INSPECTION_APPROVED";
       const [auditId, seq] = await allocate(tx, "audit-" + actor.branch,
         ...(approve ? ["certificates-" + actor.branch] : []));

@@ -34,10 +34,17 @@ if you need to keep real records isolated.
 
 Run `npm run dev` and visit http://localhost:3000/register. Registration writes to
 the configured database. Save the assigned username for future sign-ins.
-Only inspector accounts can be created publicly. To provision a supervisor,
-verify the identity and branch of a separate registered account, then change
-only its `role` field in `users/{username}` to the string `supervisor` using the
-Firestore console. Refresh the dashboard. Supervisors cannot review their own reports.
+All new users start as Inspectors. Registration confirms their starting role.
+The branch header displays their current role on each dashboard load.
+Supervisors can review reports submitted by other users.
+
+Branch Admin is a separate permission. To provision the first admin for a
+branch, verify the account and set the boolean field `is_branch_admin` to true
+on its Firestore `users/{username}` document. Set it to false to revoke access.
+After refreshing the dashboard, admins can open **Manage Roles** and confirm a
+change between Inspector and Supervisor for another user in their branch.
+Changes are logged and take effect on the next request. Affected users can
+refresh the page to see their new role without signing out.
 
 ## Storage
 

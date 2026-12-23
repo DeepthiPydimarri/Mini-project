@@ -20,6 +20,7 @@ import type { BranchDefinition } from "@/lib/branches";
 import type { AuditLogRow, InspectionRow } from "@/lib/db";
 import { BranchIcon } from "./BranchIcon";
 import { ChecklistEditor } from "./ChecklistEditor";
+import { RoleManager } from "./RoleManager";
 import { InspectionModal } from "./InspectionModal";
 
 interface BranchMemberSummary {
@@ -44,6 +45,7 @@ type TabKey =
   | "editor"
   | "review"
   | "certificates"
+  | "roles"
   | "audit";
 
 export function BranchWorkspace({
@@ -176,13 +178,19 @@ export function BranchWorkspace({
             </div>
 
             {/* Active Authenticated User Pill */}
-            <div className="flex items-center gap-3 self-start md:self-center">
+            <div className="flex items-center gap-3 flex-wrap self-start md:self-center">
               <div className="px-4 py-2 rounded-xl bg-black/25 border border-white/15 text-right">
                 <div className="font-mono text-sm font-bold text-white">
                   {currentUser.username}
                 </div>
                 <div className="text-xs text-white/80 capitalize">
-                  {currentUser.fullName} · {currentUser.role} ({currentUser.region})
+                  {currentUser.fullName} ({currentUser.region})
+                </div>
+                <div className="mt-1 flex flex-wrap justify-end gap-2 text-xs font-semibold">
+                  <span className="rounded-md bg-white px-2 py-1 text-slate-900">
+                    Your role: <span className="capitalize">{currentUser.role}</span>
+                  </span>
+                  {currentUser.isBranchAdmin && <span className="rounded-md bg-amber-100 px-2 py-1 text-amber-950">Branch Admin</span>}
                 </div>
               </div>
               <button
@@ -310,10 +318,20 @@ export function BranchWorkspace({
               <History className="w-4 h-4" />
               Audit Trail & Roster
             </button>
+            {currentUser.isBranchAdmin && (
+              <button type="button" aria-pressed={activeTab === "roles"}
+                onClick={() => { setActiveTab("roles"); void refreshBranchData(); }}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 aria-pressed:bg-slate-900 aria-pressed:text-white">
+                <Users className="h-4 w-4" /> Manage Roles
+              </button>
+            )}
           </div>
         </div>
 
         {/* Tab Content */}
+        {activeTab === "roles" && currentUser.isBranchAdmin && (
+          <RoleManager members={members} self={currentUser.username} refresh={refreshBranchData} />
+        )}
         {activeTab === "inspections" && (
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row gap-3">

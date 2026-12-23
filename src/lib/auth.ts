@@ -13,6 +13,7 @@ export interface SessionUser {
   branch: BranchSlug;
   region: string;
   role: UserRole;
+  isBranchAdmin: boolean;
   organization: string;
   licenseNumber: string;
 }

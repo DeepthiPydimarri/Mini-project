@@ -70,7 +70,28 @@ try {
   await patch(b.cookie, { submitNow: true }, 403);
   await patch(cookie, { submitNow: true });
   await patch(b.cookie, approve, 403);
-  await db.doc("users/" + names[1]).update({ role: "supervisor" });
+  assert.equal(a.data.user.role, "inspector");
+  assert.equal(a.data.user.isBranchAdmin, false);
+  const setRole = (session, username, role, status) =>
+    request("/api/admin/roles", status, session, { username, role }, "PATCH");
+  await setRole("", names[1], "supervisor", 401);
+  await setRole(cookie, names[1], "supervisor", 403);
+  const admin = await register("manager", { fullName: "Branch Manager" });
+  const manager = admin.data.allocatedUsername;
+  await db.doc("users/" + manager).update({ is_branch_admin: true, role: "supervisor" });
+  await setRole(admin.cookie, manager, "inspector", 403);
+  await setRole(admin.cookie, other.data.allocatedUsername, "supervisor", 403);
+  await setRole(admin.cookie, names[1], "admin", 400);
+  await setRole(admin.cookie, names[1], "supervisor", 200);
+  assert.equal((await request("/api/auth/me", 200, b.cookie)).data.user.role, "supervisor");
+  await setRole(b.cookie, names[0], "supervisor", 403);
+  await setRole(admin.cookie, names[1], "inspector", 200);
+  await patch(b.cookie, approve, 403);
+  await setRole(admin.cookie, names[1], "supervisor", 200);
+  const adminPage = await request("/branch/food", 200, admin.cookie);
+  assert(adminPage.data.includes("Manage Roles") && adminPage.data.includes("Branch Admin"));
+  const memberPage = await request("/branch/food", 200, cookie);
+  assert(memberPage.data.includes("Your role") && !memberPage.data.includes("Manage Roles"));
   await patch(b.cookie, { action: "review", decision: "request_revision", reviewComments: "Check" });
   await patch(cookie, { submitNow: true });
   const reviews = await Promise.all([patch(b.cookie, approve, 0), patch(b.cookie, approve, 0)]);
@@ -80,6 +101,7 @@ try {
   assert.equal(data.auditLogs.filter(log => log.action === "INSPECTION_APPROVED").length, 1);
   await request(path + "/export", 200, cookie, { format: "PDF" });
   const dashboard = await request("/api/inspections", 200, cookie);
+  assert(dashboard.data.auditLogs.some(log => log.action === "ROLE_CHANGED" && log.actor_username === manager));
   assert(!JSON.stringify(dashboard.data).includes("password_hash"));
   assert(dashboard.data.inspections.every(row => row.branch === "food"));
   await request("/branch/food", 200, cookie);
