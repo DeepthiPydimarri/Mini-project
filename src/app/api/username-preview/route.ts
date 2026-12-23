@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { isValidBranchSlug } from "@/lib/branches";
-import { allocateNextUsername, getDb } from "@/lib/db";
+import { previewUsername } from "@/lib/db";
 import { normalizeRegionCode } from "@/lib/username";
 
 export async function GET(request: Request) {
@@ -13,9 +13,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Invalid branch" }, { status: 400 });
   }
 
-  const db = await getDb();
   const region = normalizeRegionCode(regionRaw);
-  const preview = allocateNextUsername(db, branchRaw, region, fullName || "User");
+  const preview = await previewUsername(branchRaw, region, fullName || "User");
 
   return NextResponse.json({
     previewUsername: preview,

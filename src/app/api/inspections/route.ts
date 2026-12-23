@@ -1,13 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { isValidBranchSlug } from "@/lib/branches";
-import {
-  allocateInspectionCode,
-  getDb,
-  recordAuditLog,
-  type AuditLogRow,
-  type InspectionRow,
-} from "@/lib/db";
+import { branchData, createInspection } from "@/lib/db";
 import { computeComplianceSummary, validatedChecklist } from "@/lib/scoring";
 
 export async function GET(request: Request) {
@@ -34,30 +28,7 @@ export async function GET(request: Request) {
     );
   }
 
-  const db = await getDb();
-  const inspections = db
-    .prepare(
-      "SELECT * FROM inspections WHERE branch = ? ORDER BY updated_at DESC, id DESC"
-    )
-    .all(branchParam) as InspectionRow[];
-
-  const auditLogs = db
-    .prepare(
-      "SELECT * FROM audit_logs WHERE branch = ? ORDER BY id DESC LIMIT 100"
-    )
-    .all(branchParam) as AuditLogRow[];
-
-  const branchUsers = db
-    .prepare(
-      "SELECT username, full_name, role, region, organization, created_at FROM users WHERE branch = ? ORDER BY id ASC"
-    )
-    .all(branchParam);
-
-  return NextResponse.json({
-    inspections,
-    auditLogs,
-    branchUsers,
-  });
+  return NextResponse.json(await branchData(branchParam));
 }
 
 export async function POST(request: Request) {
@@ -93,54 +64,16 @@ export async function POST(request: Request) {
     }
 
     const summary = computeComplianceSummary(checklist);
-    const status = submitNow ? "submitted" : "draft";
-    const db = await getDb();
-    const now = new Date().toISOString();
-
-    const created = db.transaction(() => {
-      const inspectionCode = allocateInspectionCode(db, user.branch);
-      const info = db
-        .prepare(
-          `INSERT INTO inspections (
-            inspection_code, branch, facility_name, facility_location, batch_number,
-            inspection_date, status, overall_score, recommendation, checklist_json,
-            inspector_notes, inspector_username, inspector_name,
-            created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .run(
-          inspectionCode,
-          user.branch,
-          facilityName,
-          facilityLocation,
-          batchNumber,
-          inspectionDate,
-          status,
-          summary.score,
-          summary.recommendation,
-          JSON.stringify(checklist),
-          inspectorNotes,
-          user.username,
-          user.fullName,
-          now,
-          now
-        );
-
-      const inspectionId = Number(info.lastInsertRowid);
-      recordAuditLog(db, {
-        branch: user.branch,
-        inspectionId,
-        inspectionCode,
-        actorUsername: user.username,
-        actorRole: user.role,
-        action: submitNow ? "INSPECTION_SUBMITTED" : "INSPECTION_CREATED",
-        details: `${submitNow ? "Submitted" : "Saved draft"} ${inspectionCode} for "${facilityName}" (Batch: ${batchNumber}, Score: ${summary.score}%).`,
-      });
-
-      return db
-        .prepare("SELECT * FROM inspections WHERE id = ?")
-        .get(inspectionId) as InspectionRow;
-    })();
+    const created = await createInspection(user, {
+      facility_name: facilityName,
+      facility_location: facilityLocation,
+      batch_number: batchNumber,
+      inspection_date: inspectionDate,
+      overall_score: summary.score,
+      recommendation: summary.recommendation,
+      checklist_json: JSON.stringify(checklist),
+      inspector_notes: inspectorNotes,
+    }, submitNow);
 
     return NextResponse.json({ inspection: created }, { status: 201 });
   } catch (err) {

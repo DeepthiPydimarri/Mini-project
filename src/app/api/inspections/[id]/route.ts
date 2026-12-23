@@ -1,12 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import {
-  allocateCertificateNumber,
-  getDb,
-  recordAuditLog,
-  type AuditLogRow,
-  type InspectionRow,
-} from "@/lib/db";
+import { findInspection, inspectionLogs, readForUpdate } from "@/lib/db";
 import { computeComplianceSummary, validatedChecklist } from "@/lib/scoring";
 
 export async function GET(
@@ -24,10 +18,7 @@ export async function GET(
     return NextResponse.json({ error: "Invalid inspection ID" }, { status: 400 });
   }
 
-  const db = await getDb();
-  const inspection = db
-    .prepare("SELECT * FROM inspections WHERE id = ?")
-    .get(numericId) as InspectionRow | undefined;
+  const inspection = await findInspection(numericId);
 
   if (!inspection) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -40,11 +31,7 @@ export async function GET(
     );
   }
 
-  const logs = db
-    .prepare(
-      "SELECT * FROM audit_logs WHERE inspection_id = ? ORDER BY id DESC"
-    )
-    .all(numericId) as AuditLogRow[];
+  const logs = await inspectionLogs(inspection);
 
   return NextResponse.json({ inspection, auditLogs: logs });
 }
@@ -69,10 +56,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid inspection update." }, { status: 400 });
   }
 
-  const db = await getDb();
-  const existing = db
-    .prepare("SELECT * FROM inspections WHERE id = ?")
-    .get(numericId) as InspectionRow | undefined;
+  const { existing, save } = await readForUpdate(numericId);
 
   if (!existing) {
     return NextResponse.json({ error: "Inspection not found" }, { status: 404 });
@@ -96,10 +80,8 @@ export async function PATCH(
         );
       }
 
-      const submission = db.prepare(
-        "SELECT actor_username FROM audit_logs WHERE inspection_id = ? AND action = 'INSPECTION_SUBMITTED' ORDER BY id DESC LIMIT 1"
-      ).get(numericId) as { actor_username: string } | undefined;
-      if (existing.inspector_username === user.username || submission?.actor_username === user.username) {
+      // Submission is restricted to the assigned inspector.
+      if (existing.inspector_username === user.username) {
         return NextResponse.json({ error: "A different supervisor must review this inspection." }, { status: 403 });
       }
       if (existing.status !== "submitted") {
@@ -143,66 +125,21 @@ export async function PATCH(
         return NextResponse.json({ error: "Request a revision to complete the checklist before approval." }, { status: 409 });
       }
 
-      const updated = db.transaction(() => {
-        let nextStatus: InspectionRow["status"] = "approved";
-        let certificateNumber: string | null = existing.certificate_number;
-        let auditAction = "INSPECTION_APPROVED";
-
-        if (decision === "approve") {
-          nextStatus = "approved";
-          certificateNumber =
-            existing.certificate_number ??
-            allocateCertificateNumber(db, existing.branch);
-          auditAction = "INSPECTION_APPROVED";
-        } else if (decision === "request_revision") {
-          nextStatus = "revision_requested";
-          auditAction = "REVISION_REQUESTED";
-        } else {
-          nextStatus = "rejected";
-          auditAction = "INSPECTION_REJECTED";
-        }
-
-        db.prepare(
-          `UPDATE inspections
-           SET status = ?, supervisor_username = ?, supervisor_name = ?,
-               review_comments = ?, certificate_number = ?, reviewed_at = ?, updated_at = ?
-           WHERE id = ? AND status = 'submitted'`
-        ).run(
-          nextStatus,
-          user.username,
-          user.fullName,
-          reviewComments || "Approved after supervisor verification.",
-          certificateNumber,
-          now,
-          now,
-          numericId
-        );
-
-        const changed = db.prepare("SELECT changes() AS count").get() as { count: number };
-        if (!changed.count) return null;
-        if (checklist) {
-          const summary = computeComplianceSummary(checklist);
-          db.prepare("UPDATE inspections SET checklist_json = ?, overall_score = ?, recommendation = ? WHERE id = ?")
-            .run(JSON.stringify(checklist), summary.score, summary.recommendation, numericId);
-        }
-
-        recordAuditLog(db, {
-          branch: existing.branch,
-          inspectionId: numericId,
-          inspectionCode: existing.inspection_code,
-          actorUsername: user.username,
-          actorRole: user.role,
-          action: auditAction,
-          details:
-            decision === "approve"
-              ? `Approved ${existing.inspection_code} and issued certificate ${certificateNumber}.`
-              : `${decision === "request_revision" ? "Requested revision" : "Rejected"} ${existing.inspection_code}: "${reviewComments}"`,
-        });
-
-        return db
-          .prepare("SELECT * FROM inspections WHERE id = ?")
-          .get(numericId) as InspectionRow;
-      })();
+      const summary = checklist && computeComplianceSummary(checklist);
+      const revision = decision === "request_revision";
+      const updated = await save(user, {
+        status: decision === "approve" ? "approved" : revision ? "revision_requested" : "rejected",
+        supervisor_username: user.username,
+        supervisor_name: user.fullName,
+        review_comments: reviewComments || "Approved after supervisor verification.",
+        reviewed_at: now,
+        ...(summary && {
+          checklist_json: JSON.stringify(checklist),
+          overall_score: summary.score,
+          recommendation: summary.recommendation,
+        }),
+      }, decision === "approve" ? "INSPECTION_APPROVED" : revision ? "REVISION_REQUESTED" : "INSPECTION_REJECTED",
+        `${revision ? "Requested revision" : "Rejected"} ${existing.inspection_code}: "${reviewComments}"`);
 
       if (!updated) return NextResponse.json({ error: "Inspection already reviewed." }, { status: 409 });
       return NextResponse.json({ inspection: updated });
@@ -247,43 +184,21 @@ export async function PATCH(
     const summary = computeComplianceSummary(checklist);
     const nextStatus = submitNow ? "submitted" : existing.status;
 
-    const updated = db.transaction(() => {
-      db.prepare(
-        `UPDATE inspections
-         SET facility_name = ?, facility_location = ?, batch_number = ?,
-             inspection_date = ?, status = ?, overall_score = ?, recommendation = ?,
-             checklist_json = ?, inspector_notes = ?, updated_at = ?
-         WHERE id = ?`
-      ).run(
-        facilityName,
-        facilityLocation,
-        batchNumber,
-        inspectionDate,
-        nextStatus,
-        summary.score,
-        summary.recommendation,
-        JSON.stringify(checklist),
-        inspectorNotes,
-        now,
-        numericId
-      );
-
-      recordAuditLog(db, {
-        branch: existing.branch,
-        inspectionId: numericId,
-        inspectionCode: existing.inspection_code,
-        actorUsername: user.username,
-        actorRole: user.role,
-        action: submitNow ? "INSPECTION_SUBMITTED" : "INSPECTION_UPDATED",
-        details: submitNow
-          ? `Submitted ${existing.inspection_code} for supervisor review (Score: ${summary.score}%).`
-          : `Updated draft ${existing.inspection_code} (Score: ${summary.score}%).`,
-      });
-
-      return db
-        .prepare("SELECT * FROM inspections WHERE id = ?")
-        .get(numericId) as InspectionRow;
-    })();
+    const updated = await save(user, {
+      facility_name: facilityName,
+      facility_location: facilityLocation,
+      batch_number: batchNumber,
+      inspection_date: inspectionDate,
+      status: nextStatus,
+      overall_score: summary.score,
+      recommendation: summary.recommendation,
+      checklist_json: JSON.stringify(checklist),
+      inspector_notes: inspectorNotes,
+    }, submitNow ? "INSPECTION_SUBMITTED" : "INSPECTION_UPDATED",
+      `${submitNow ? "Submitted" : "Updated"} ${existing.inspection_code} (Score: ${summary.score}%).`);
+    if (!updated) {
+      return NextResponse.json({ error: "Inspection changed. Refresh and try again." }, { status: 409 });
+    }
 
     return NextResponse.json({ inspection: updated });
   } catch (err) {

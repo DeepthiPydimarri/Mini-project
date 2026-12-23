@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { getDb, recordAuditLog, type InspectionRow } from "@/lib/db";
+import { findInspection, recordAuditLog } from "@/lib/db";
 
 export async function POST(
   request: Request,
@@ -17,10 +17,7 @@ export async function POST(
     return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
   }
 
-  const db = await getDb();
-  const inspection = db
-    .prepare("SELECT * FROM inspections WHERE id = ?")
-    .get(numericId) as InspectionRow | undefined;
+  const inspection = await findInspection(numericId);
 
   if (!inspection || inspection.branch !== user.branch) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -29,15 +26,8 @@ export async function POST(
   const body = await request.json().catch(() => ({}));
   const format = String(body.format ?? "PDF").toUpperCase();
 
-  recordAuditLog(db, {
-    branch: inspection.branch,
-    inspectionId: numericId,
-    inspectionCode: inspection.inspection_code,
-    actorUsername: user.username,
-    actorRole: user.role,
-    action: "CERTIFICATE_EXPORTED",
-    details: `Exported ${format} report for ${inspection.inspection_code}${inspection.certificate_number ? ` (${inspection.certificate_number})` : ""}.`,
-  });
+  await recordAuditLog(user, "CERTIFICATE_EXPORTED",
+    `Exported ${format} report for ${inspection.inspection_code}${inspection.certificate_number ? ` (${inspection.certificate_number})` : ""}.`, inspection);
 
   return NextResponse.json({ ok: true });
 }

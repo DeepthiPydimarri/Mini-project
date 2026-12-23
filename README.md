@@ -1,6 +1,6 @@
 # Mini-project — InspectFlow (Multi-Branch Regulatory & Quality Inspection Portal)
 
-A full-stack Next.js (App Router, TypeScript, Tailwind CSS) and SQLite web application for managing inspections across four specialized branches:
+A full-stack Next.js (App Router, TypeScript, Tailwind CSS) and Cloud Firestore web application for managing inspections across four specialized branches:
 
 - **General Goods** (`GEN-*` -> `/branch/general`)
 - **Food & Beverage** (`FOOD-*` -> `/branch/food`)
@@ -13,27 +13,64 @@ A full-stack Next.js (App Router, TypeScript, Tailwind CSS) and SQLite web appli
 - **Username-Based Branch Routing & Isolation**: Signing in automatically routes each user to their assigned branch dashboard and prevents cross-branch access.
 - **Domain-Specific Checklists**: Severity-weighted checkpoints (`critical`, `major`, `minor`), numeric measurement inputs, and live compliance scoring.
 - **Supervisor Review Workflow**: Branch supervisors can approve (issuing a unique Certificate ID), request revisions with comments, or reject submitted reports.
-- **Printable PDF Certificates & Audit Trail**: Approved reports generate printable compliance certificates and log every action in an immutable audit trail.
+- **Printable PDF Certificates & Audit Trail**: Approved reports generate printable compliance certificates and log every action in an audit trail.
 
-## Local Development
+## Local development
 
-```bash
-npm install
-npm run dev
+Use Node.js 24.12 or newer in the 24.x release line. Run `npm ci` and create
+`.env.local` beside package.json. For example, on Windows:
+
+```dotenv
+FIREBASE_PROJECT_ID=your-project-id
+GOOGLE_APPLICATION_CREDENTIALS=C:/Users/your-name/FirebaseKeys/inspectflow.json
+INSPECTFLOW_SECRET=replace-with-a-random-secret
 ```
 
-Before starting, set `INSPECTFLOW_SECRET` in `.env.local` to a random secret. Generate one with `node -p "require('node:crypto').randomBytes(32).toString('hex')"`. Keep the same secret across restarts. Upgrading invalidates old sessions.
+Generate a secret with `node -p "require('node:crypto').randomBytes(32).toString('hex')"`.
+Keep the JSON key outside the repository. Use the default Firestore database
+with direct client reads and writes denied. The server uses Firebase Admin.
+Do not use NEXT_PUBLIC_ for credentials. Use a separate project for development
+if you need to keep real records isolated.
 
-Open `http://localhost:3000`. To seed a fresh local development database with demo accounts, also set `INSPECTFLOW_DEMO=1`. Outside demo mode, initialization disables the original demo credentials while preserving inspection history.
+Run `npm run dev` and visit http://localhost:3000/register. Registration writes to
+the configured database. Save the assigned username for future sign-ins.
+Only inspector accounts can be created publicly. To provision a supervisor,
+verify the identity and branch of a separate registered account, then change
+only its `role` field in `users/{username}` to the string `supervisor` using the
+Firestore console. Refresh the dashboard. Supervisors cannot review their own reports.
 
-Public registration creates inspectors. To provision a supervisor, verify the inspector's identity and branch, stop the app, and promote their specific account in SQLite. Review previously self-registered supervisors before reopening registration. Run one application process per database file because sql.js persists an in-memory snapshot.
+## Storage
 
-## Deploying to Vercel
+- `users/{username}` contains profiles and password hashes. `emails/{digest}`
+  reserves normalized email addresses in the registration transaction.
+- `inspections/{id}` holds each report and its review and certificate details.
+- `branches/{branch}/audit_logs/{id}` stores branch events. The dashboard shows the latest 100.
+- `counters` allocates usernames and sequential IDs. Keep counters and email
+  reservations intact. Do not manually create reports or users.
 
-1. Push this repository to GitHub.
-2. Import the repository in [Vercel](https://vercel.com/new) (Next.js framework preset is auto-detected).
-3. Add an environment variable in Vercel Project Settings:
-   - `INSPECTFLOW_SECRET`: a strong random string for signing session cookies.
-4. Deploy.
+The Firestore release invalidates older sessions. It does not import SQLite
+data or seed demo passwords. Back up existing data before switching an older
+installation. The dashboard loads all reports and users in a branch and is
+intended for small datasets.
 
-> **Database Note on Vercel**: When `VERCEL` is set, SQLite falls back to `/tmp/inspectflow-data/inspectflow.db` so serverless functions run without read-only filesystem errors. Data in `/tmp` is ephemeral across cold starts; for permanent cloud persistence, switch the database layer in `src/lib/db.ts` to a hosted database such as Turso (`@libsql/client`) or Neon Postgres.
+## Integration tests
+
+Run a local Firestore emulator on 127.0.0.1:8080, for example with
+`firebase emulators:start --only firestore --project demo-inspectflow`
+from a directory configured for the emulator. Then run `npm run build`
+and `node tests/firestore.mjs`. The test uses the local emulator with a
+demo project ID and starts its own Next.js server on a temporary port.
+
+## Vercel
+
+1. Run `npm run build` and the emulator test before merging to main.
+2. Import the GitHub repository into Vercel using the Next.js preset and Node 24.x.
+3. Set server-only environment variables before deploying:
+   - `FIREBASE_PROJECT_ID` from the Firebase project.
+   - `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY` from the service account
+     JSON fields `client_email` and `private_key`. The key accepts real line breaks
+     or literal `\\n`. Omit surrounding JSON quotes.
+   - `INSPECTFLOW_SECRET` generated independently for production.
+4. Leave GOOGLE_APPLICATION_CREDENTIALS and FIRESTORE_EMULATOR_HOST unset on
+   Vercel. Keep preview credentials separate. Deploy and verify login and branch
+   access. Redeploy after changing environment variables.

@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["sql.js"],
+  serverExternalPackages: ["firebase-admin", "@google-cloud/firestore"],
 };
 
 export default nextConfig;

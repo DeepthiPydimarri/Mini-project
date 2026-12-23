@@ -2,7 +2,7 @@ import crypto from "crypto";
 import { notFound, redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
 import { getBranchBySlug } from "@/lib/branches";
-import { getDb, type InspectionRow } from "@/lib/db";
+import { findInspection } from "@/lib/db";
 import { CertificateView } from "@/components/CertificateView";
 
 export const dynamic = "force-dynamic";
@@ -23,10 +23,7 @@ export default async function CertificatePage({
   const numericId = Number(id);
   if (!Number.isInteger(numericId)) notFound();
 
-  const db = await getDb();
-  const inspection = db
-    .prepare("SELECT * FROM inspections WHERE id = ?")
-    .get(numericId) as InspectionRow | undefined;
+  const inspection = await findInspection(numericId);
 
   if (
     !inspection ||

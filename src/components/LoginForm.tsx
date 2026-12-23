@@ -3,67 +3,11 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Compass, LogIn, ShieldCheck } from "lucide-react";
-import { getBranchFromUsername, type BranchSlug } from "@/lib/branches";
+import { ArrowRight, Compass, LogIn } from "lucide-react";
+import { getBranchFromUsername } from "@/lib/branches";
 import { BranchIcon } from "./BranchIcon";
 
-const DEMO_ACCOUNTS: Array<{
-  username: string;
-  role: string;
-  branch: BranchSlug;
-  label: string;
-}> = [
-  {
-    username: "FOOD-IN-JD01",
-    role: "Inspector",
-    branch: "food",
-    label: "Food & Beverage",
-  },
-  {
-    username: "FOOD-IN-SM01",
-    role: "Supervisor",
-    branch: "food",
-    label: "Food & Beverage",
-  },
-  {
-    username: "MED-US-AS01",
-    role: "Inspector",
-    branch: "medical",
-    label: "Medical & Pharma",
-  },
-  {
-    username: "MED-US-DR01",
-    role: "Supervisor",
-    branch: "medical",
-    label: "Medical & Pharma",
-  },
-  {
-    username: "AGRI-IN-RK01",
-    role: "Inspector",
-    branch: "agricultural",
-    label: "Agricultural",
-  },
-  {
-    username: "AGRI-IN-PV01",
-    role: "Supervisor",
-    branch: "agricultural",
-    label: "Agricultural",
-  },
-  {
-    username: "GEN-EU-KL01",
-    role: "Inspector",
-    branch: "general",
-    label: "General Goods",
-  },
-  {
-    username: "GEN-EU-MR01",
-    role: "Supervisor",
-    branch: "general",
-    label: "General Goods",
-  },
-];
-
-export function LoginForm({ showDemo }: { showDemo: boolean }) {
+export function LoginForm() {
   const router = useRouter();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -103,18 +47,12 @@ export function LoginForm({ showDemo }: { showDemo: boolean }) {
     void submitCredentials(username, password);
   }
 
-  function handleDemoLogin(demoUsername: string) {
-    setUsername(demoUsername);
-    setPassword("Password123!");
-    void submitCredentials(demoUsername, "Password123!");
-  }
-
   return (
-    <div className="grid lg:grid-cols-12 gap-8 items-start">
+    <div className="max-w-xl mx-auto">
       {/* Login Card */}
       <form
         onSubmit={handleSubmit}
-        className="lg:col-span-6 bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-5"
+        className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-5"
       >
         <div>
           <h1 className="text-2xl font-bold text-slate-900">
@@ -224,50 +162,6 @@ export function LoginForm({ showDemo }: { showDemo: boolean }) {
         </p>
       </form>
 
-      {showDemo && (
-      <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-slate-700" />
-              Quick Demo Accounts (Seeded in SQLite)
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Click any account below to test instant username-based branch
-              routing (Password: <code className="font-mono">Password123!</code>).
-            </p>
-          </div>
-        </div>
-
-        <div className="grid sm:grid-cols-2 gap-2.5">
-          {DEMO_ACCOUNTS.map((acc) => (
-            <button
-              key={acc.username}
-              type="button"
-              disabled={loading}
-              onClick={() => handleDemoLogin(acc.username)}
-              className="text-left p-3 rounded-xl border border-slate-200 hover:border-slate-400 hover:bg-slate-50 transition flex items-center justify-between gap-2"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <BranchIcon
-                  slug={acc.branch}
-                  className="w-4 h-4 text-slate-700 shrink-0"
-                />
-                <div className="min-w-0">
-                  <div className="font-mono text-xs font-bold text-slate-900 truncate">
-                    {acc.username}
-                  </div>
-                  <div className="text-[11px] text-slate-500 truncate">
-                    {acc.label} · {acc.role}
-                  </div>
-                </div>
-              </div>
-              <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            </button>
-          ))}
-        </div>
-      </div>
-      )}
     </div>
   );
 }

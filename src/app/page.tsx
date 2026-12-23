@@ -105,7 +105,7 @@ export default async function HomePage() {
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-white font-semibold text-sm transition"
               >
                 <LogIn className="w-4 h-4" />
-                Sign In with Username (or Demo)
+                Sign In with Username
               </Link>
             </div>
           </div>
@@ -284,7 +284,7 @@ export default async function HomePage() {
             </h3>
             <p className="text-sm text-slate-600 mt-1">
               Approved reports issue verifiable certificate numbers with
-              print/PDF export and an immutable SQLite audit log for every
+              print/PDF export and a Firestore audit log for every
               action.
             </p>
           </div>

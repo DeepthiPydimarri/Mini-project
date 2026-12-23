@@ -17,3 +17,8 @@ data/
 .DS_Store
 Thumbs.db
 tsconfig.tsbuildinfo
+
+# Local Firebase and Vercel credentials
+*firebase-adminsdk*.json
+inspectflow.json
+.vercel/

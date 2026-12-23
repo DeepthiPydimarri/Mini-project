@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { ArrowRight, ShieldAlert } from "lucide-react";
 import { getSessionUser } from "@/lib/auth";
 import { getBranchBySlug } from "@/lib/branches";
-import { getDb, type AuditLogRow, type InspectionRow } from "@/lib/db";
+import { branchData } from "@/lib/db";
 import { BranchWorkspace } from "@/components/BranchWorkspace";
 
 export const dynamic = "force-dynamic";
@@ -61,31 +61,7 @@ export default async function BranchPage({
     );
   }
 
-  const db = await getDb();
-  const inspections = db
-    .prepare(
-      "SELECT * FROM inspections WHERE branch = ? ORDER BY updated_at DESC, id DESC"
-    )
-    .all(branch.slug) as InspectionRow[];
-
-  const auditLogs = db
-    .prepare(
-      "SELECT * FROM audit_logs WHERE branch = ? ORDER BY id DESC LIMIT 100"
-    )
-    .all(branch.slug) as AuditLogRow[];
-
-  const members = db
-    .prepare(
-      "SELECT username, full_name, role, region, organization, created_at FROM users WHERE branch = ? ORDER BY id ASC"
-    )
-    .all(branch.slug) as Array<{
-    username: string;
-    full_name: string;
-    role: string;
-    region: string;
-    organization: string;
-    created_at: string;
-  }>;
+  const { inspections, auditLogs, branchUsers: members } = await branchData(branch.slug);
 
   return (
     <BranchWorkspace

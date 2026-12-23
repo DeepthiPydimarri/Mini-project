@@ -4,7 +4,7 @@ import {
   signSessionToken,
   verifyPassword,
 } from "@/lib/auth";
-import { getDb, recordAuditLog, toSessionUser, type UserRow } from "@/lib/db";
+import { findUser, recordAuditLog, toSessionUser } from "@/lib/db";
 import { resolveRouteFromUsername } from "@/lib/username";
 
 export async function POST(request: Request) {
@@ -20,10 +20,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const db = await getDb();
-    const userRow = db
-      .prepare("SELECT * FROM users WHERE UPPER(username) = ?")
-      .get(username) as UserRow | undefined;
+    const userRow = await findUser(username);
 
     if (!userRow || !verifyPassword(password, userRow.password_hash)) {
       return NextResponse.json(
@@ -43,13 +40,8 @@ export async function POST(request: Request) {
     const sessionUser = toSessionUser(userRow);
     const token = signSessionToken(sessionUser);
 
-    recordAuditLog(db, {
-      branch: userRow.branch,
-      actorUsername: userRow.username,
-      actorRole: userRow.role,
-      action: "USER_LOGIN",
-      details: `Authenticated ${userRow.username} and routed to ${redirectTo}.`,
-    });
+    await recordAuditLog(sessionUser, "USER_LOGIN",
+      `Authenticated ${userRow.username} and routed to ${redirectTo}.`);
 
     const response = NextResponse.json({
       user: sessionUser,

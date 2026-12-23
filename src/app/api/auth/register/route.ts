@@ -4,15 +4,9 @@ import {
   getSessionCookieConfig,
   hashPassword,
   signSessionToken,
-  type UserRole,
+  sessionSecret,
 } from "@/lib/auth";
-import {
-  allocateNextUsername,
-  getDb,
-  recordAuditLog,
-  toSessionUser,
-  type UserRow,
-} from "@/lib/db";
+import { registerInspector, toSessionUser } from "@/lib/db";
 import { normalizeRegionCode, resolveRouteFromUsername } from "@/lib/username";
 
 export async function POST(request: Request) {
@@ -64,61 +58,20 @@ export async function POST(request: Request) {
       );
     }
 
-    const db = await getDb();
-    const existingEmail = db
-      .prepare("SELECT id FROM users WHERE email = ?")
-      .get(email);
-    if (existingEmail) {
-      return NextResponse.json(
-        { error: "An account with this email already exists." },
-        { status: 409 }
-      );
-    }
-
-    const region = normalizeRegionCode(regionRaw);
-    const role: UserRole = roleRaw;
-    const allocatedUsername = allocateNextUsername(
-      db,
-      branchRaw,
-      region,
-      fullName
-    );
-    const passwordHash = hashPassword(password);
-    const createdAt = new Date().toISOString();
-
-    const insertTx = db.transaction(() => {
-      const result = db
-        .prepare(
-          `INSERT INTO users (username, full_name, email, password_hash, branch, region, role, organization, license_number, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .run(
-          allocatedUsername,
-          fullName,
-          email,
-          passwordHash,
-          branchRaw,
-          region,
-          role,
-          organization || "Independent Inspection Agency",
-          licenseNumber || "PENDING-LIC",
-          createdAt
-        );
-
-      recordAuditLog(db, {
-        branch: branchRaw,
-        actorUsername: allocatedUsername,
-        actorRole: role,
-        action: "USER_REGISTERED",
-        details: `Registered ${role} "${fullName}" (${email}) and allocated username ${allocatedUsername} for ${branchRaw.toUpperCase()} branch (${region}).`,
-      });
-
-      return db
-        .prepare("SELECT * FROM users WHERE id = ?")
-        .get(Number(result.lastInsertRowid)) as UserRow;
+    sessionSecret();
+    const userRow = await registerInspector({
+      full_name: fullName,
+      email,
+      password_hash: hashPassword(password),
+      branch: branchRaw,
+      region: normalizeRegionCode(regionRaw),
+      organization: organization || "Independent Inspection Agency",
+      license_number: licenseNumber || "PENDING-LIC",
     });
-
-    const userRow = insertTx();
+    if (!userRow) {
+      return NextResponse.json({ error: "An account with this email already exists." }, { status: 409 });
+    }
+    const allocatedUsername = userRow.username;
     const sessionUser = toSessionUser(userRow);
     const token = signSessionToken(sessionUser);
     const redirectTo =
